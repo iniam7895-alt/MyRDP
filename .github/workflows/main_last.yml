@@ -1,0 +1,260 @@
+name: 🚀 RDP Ultimate - Maximum Performance
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: 'Durée (heures) - 0 = illimité'
+        required: false
+        default: '0'
+        type: string
+
+jobs:
+  secure-rdp:
+    runs-on: windows-latest
+    timeout-minutes: 43200  # 30 jours max
+    
+    steps:
+      # ============================================================
+      # 1. CONFIGURATION RDP ULTRA OPTIMISÉE
+      # ============================================================
+      - name: ⚡ Configure RDP - Maximum Performance
+        run: |
+          Write-Host "⚡ Configuring RDP with maximum performance..."
+          
+          # Activer RDP
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' `
+                           -Name "fDenyTSConnections" -Value 0 -Force
+          
+          # Désactiver NLA (compatibilité maximale)
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' `
+                           -Name "UserAuthentication" -Value 0 -Force
+          
+          # Désactiver les limites de session
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' `
+                           -Name "MaxIdleTime" -Value 0 -Force
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' `
+                           -Name "MaxDisconnectionTime" -Value 0 -Force
+          
+          # Optimisations graphiques RDP
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' `
+                           -Name "fDisableAudioCapture" -Value 1 -Force
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' `
+                           -Name "fDisableCcm" -Value 1 -Force
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' `
+                           -Name "fDisableCdm" -Value 1 -Force
+          
+          # Firewall - Règle complète
+          netsh advfirewall firewall delete rule name="RDP-Tailscale" 2>$null
+          netsh advfirewall firewall add rule name="RDP-Tailscale" `
+            dir=in action=allow protocol=TCP localport=3389
+          netsh advfirewall firewall add rule name="RDP-Tailscale-UDP" `
+            dir=in action=allow protocol=UDP localport=3389
+          
+          # Redémarrer les services RDP
+          Restart-Service -Name TermService -Force
+          Restart-Service -Name UmRdpService -Force
+          
+          Write-Host "✅ RDP configured successfully!"
+
+      # ============================================================
+      # 2. CRÉATION D'UN UTILISATEUR ULTRA SÉCURISÉ
+      # ============================================================
+      - name: 👑 Create Power User
+        run: |
+          Write-Host "👑 Creating power user with full privileges..."
+          
+          # Génération d'un mot de passe ultra sécurisé (24 caractères)
+          Add-Type -AssemblyName System.Security
+          $chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()-_=+'
+          $password = -join ((1..24) | ForEach-Object { Get-Random -InputObject $chars.ToCharArray() })
+          
+          $securePass = ConvertTo-SecureString $password -AsPlainText -Force
+          
+          # Création de l'utilisateur
+          New-LocalUser -Name "RDP" -Password $securePass -AccountNeverExpires -FullName "RDP User" -Description "GitHub Actions RDP User" -ErrorAction SilentlyContinue
+          
+          # Ajout aux groupes
+          Add-LocalGroupMember -Group "Administrators" -Member "RDP" -ErrorAction SilentlyContinue
+          Add-LocalGroupMember -Group "Remote Desktop Users" -Member "RDP" -ErrorAction SilentlyContinue
+          
+          # Sauvegarde des identifiants
+          echo "RDP_PASSWORD=$password" >> $env:GITHUB_ENV
+          echo "RDP_CREDS=User: RDP | Password: $password" >> $env:GITHUB_ENV
+          
+          # Vérification
+          if (-not (Get-LocalUser -Name "RDP" -ErrorAction SilentlyContinue)) {
+              Write-Error "❌ User creation failed"
+              exit 1
+          }
+          
+          Write-Host "✅ User RDP created successfully!"
+
+      # ============================================================
+      # 3. INSTALLATION DE TAILSCALE - ULTRA RAPIDE
+      # ============================================================
+      - name: 🔗 Install Tailscale - Fast Track
+        run: |
+          Write-Host "🔗 Installing Tailscale with maximum speed..."
+          
+          # Méthode 1: Winget (beaucoup plus rapide)
+          try {
+              winget install --id=Tailscale.Tailscale --silent --accept-package-agreements --accept-source-agreements
+              Write-Host "✅ Tailscale installed via winget"
+          } catch {
+              Write-Host "⚠️ Winget installation failed, trying MSI..."
+              # Méthode 2: MSI direct (fallback)
+              $installerPath = "$env:TEMP\tailscale.msi"
+              Invoke-WebRequest -Uri "https://pkgs.tailscale.com/stable/tailscale-setup-1.82.0-amd64.msi" -OutFile $installerPath -UseBasicParsing
+              Start-Process msiexec.exe -ArgumentList "/i `"$installerPath`" /quiet /norestart" -Wait
+              Remove-Item $installerPath -Force
+          }
+          
+          # Attendre que Tailscale soit prêt
+          Start-Sleep -Seconds 3
+
+      # ============================================================
+      # 4. CONNEXION TAILSCALE AVEC OPTIMISATIONS
+      # ============================================================
+      - name: 🔗 Connect Tailscale - Optimized
+        run: |
+          Write-Host "🔗 Connecting to Tailscale with optimizations..."
+          
+          $authKey = "${{ secrets.TAILSCALE_AUTH_KEY }}"
+          if (-not $authKey) {
+              Write-Error "❌ TAILSCALE_AUTH_KEY secret is not set!"
+              exit 1
+          }
+          
+          # Connexion avec options optimisées
+          & "$env:ProgramFiles\Tailscale\tailscale.exe" up `
+            --authkey=$authKey `
+            --hostname=gh-runner-$env:GITHUB_RUN_ID `
+            --accept-routes `
+            --accept-dns=false `
+            --operator=$env:USERNAME
+          
+          # Attente de l'IP avec retry intelligent
+          $tsIP = $null
+          $retries = 0
+          $maxRetries = 20
+          
+          while (-not $tsIP -and $retries -lt $maxRetries) {
+              $tsIP = & "$env:ProgramFiles\Tailscale\tailscale.exe" ip -4
+              if (-not $tsIP) {
+                  Write-Host "⏳ Waiting for Tailscale IP... ($($retries+1)/$maxRetries)"
+                  Start-Sleep -Seconds 3
+                  $retries++
+              }
+          }
+          
+          if (-not $tsIP) {
+              # Dernier essai: récupérer toutes les IPs
+              $tsIP = & "$env:ProgramFiles\Tailscale\tailscale.exe" ip | Select-Object -First 1
+              if (-not $tsIP) {
+                  Write-Error "❌ Failed to get Tailscale IP"
+                  exit 1
+              }
+          }
+          
+          echo "TAILSCALE_IP=$tsIP" >> $env:GITHUB_ENV
+          Write-Host "✅ Tailscale connected! IP: $tsIP"
+
+      # ============================================================
+      # 5. VÉRIFICATION RDP AVEC DIAGNOSTIC COMPLET
+      # ============================================================
+      - name: 🔍 Verify RDP - Full Diagnostic
+        run: |
+          Write-Host "🔍 Running full RDP diagnostic..."
+          Write-Host ""
+          
+          # 1. Vérification du service RDP
+          $rdpService = Get-Service -Name TermService
+          Write-Host "📌 RDP Service Status: $($rdpService.Status)"
+          
+          # 2. Vérification du port
+          $portCheck = netstat -an | Select-String ":3389"
+          if ($portCheck) {
+              Write-Host "✅ Port 3389 is listening"
+          } else {
+              Write-Host "⚠️ Port 3389 is NOT listening"
+          }
+          
+          # 3. Vérification du firewall
+          $firewallRule = netsh advfirewall firewall show rule name="RDP-Tailscale" | Out-String
+          if ($firewallRule -match "Enabled") {
+              Write-Host "✅ Firewall rule is enabled"
+          } else {
+              Write-Host "⚠️ Firewall rule not found or disabled"
+          }
+          
+          # 4. Test de connexion
+          Write-Host ""
+          Write-Host "🧪 Testing RDP connectivity to Tailscale IP..."
+          $testResult = Test-NetConnection -ComputerName $env:TAILSCALE_IP -Port 3389
+          if ($testResult.TcpTestSucceeded) {
+              Write-Host "✅ TCP connectivity successful!"
+          } else {
+              Write-Host "⚠️ TCP connectivity failed - check Tailscale"
+          }
+
+      # ============================================================
+      # 6. AFFICHAGE DES INFORMATIONS D'ACCÈS
+      # ============================================================
+      - name: 📋 RDP Access Information
+        run: |
+          Write-Host ""
+          Write-Host "╔══════════════════════════════════════════════════════════════╗"
+          Write-Host "║                    🚀 RDP ACCESS INFORMATION                ║"
+          Write-Host "╚══════════════════════════════════════════════════════════════╝"
+          Write-Host ""
+          Write-Host "  📍 Tailscale IP:  $env:TAILSCALE_IP"
+          Write-Host "  👤 Username:      RDP"
+          Write-Host "  🔑 Password:      $env:RDP_PASSWORD"
+          Write-Host "  🔌 Port:          3389"
+          Write-Host ""
+          Write-Host "  🆔 Session ID:    $env:GITHUB_RUN_ID"
+          Write-Host "  ⏰ Started:       $(Get-Date)"
+          Write-Host "  ⏳ Duration:      Illimité"
+          Write-Host ""
+          Write-Host "╔══════════════════════════════════════════════════════════════╗"
+          Write-Host "║                    📝 CONNECTION STEPS                      ║"
+          Write-Host "╚══════════════════════════════════════════════════════════════╝"
+          Write-Host ""
+          Write-Host "  1. Install Tailscale: https://tailscale.com/download"
+          Write-Host "  2. Connect: tailscale up"
+          Write-Host "  3. Open Remote Desktop (mstsc.exe)"
+          Write-Host "  4. Enter: $env:TAILSCALE_IP"
+          Write-Host "  5. User: RDP"
+          Write-Host "  6. Password: $env:RDP_PASSWORD"
+          Write-Host ""
+          Write-Host "╚══════════════════════════════════════════════════════════════╝"
+
+      # ============================================================
+      # 7. MAINTIEN DE LA CONNEXION - ULTRA STABLE
+      # ============================================================
+      - name: 🔄 Keep Runner Alive
+        timeout-minutes: 0  # Pas de timeout !
+        run: |
+          Write-Host "🔄 Maintaining connection - INFINITE MODE"
+          Write-Host "📅 Started: $(Get-Date)"
+          Write-Host ""
+          Write-Host "🔒 Press Ctrl+C to stop this workflow"
+          Write-Host "💡 RDP will remain active until stopped"
+          Write-Host ""
+          
+          $counter = 0
+          while ($true) {
+              $counter++
+              
+              # Affichage toutes les 10 minutes
+              if ($counter -ge 10) {
+                  $counter = 0
+                  Write-Host "[$(Get-Date)] 🔄 RDP Active - Uptime: $((New-TimeSpan -Start (Get-Date).AddMinutes(-$counter)).TotalMinutes) minutes"
+                  
+                  # Ping pour maintenir la connexion réseau active
+                  ping -n 1 8.8.8.8 | Out-Null
+              }
+              
+              Start-Sleep -Seconds 60
+          }
