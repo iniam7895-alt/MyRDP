@@ -91,19 +91,18 @@ jobs:
           Write-Host "✅ User RDP created successfully!"
 
       # ============================================================
-      # 3. INSTALLATION DE TAILSCALE - ULTRA RAPIDE
+      # 3. INSTALLATION DE TAILSCALE
       # ============================================================
-      - name: 🔗 Install Tailscale - Fast Track
+      - name: 🔗 Install Tailscale
         run: |
-          Write-Host "🔗 Installing Tailscale with maximum speed..."
+          Write-Host "🔗 Installing Tailscale..."
           
-          # Méthode 1: Winget (beaucoup plus rapide)
+          # Méthode 1: Winget (plus rapide)
           try {
               winget install --id=Tailscale.Tailscale --silent --accept-package-agreements --accept-source-agreements
               Write-Host "✅ Tailscale installed via winget"
           } catch {
-              Write-Host "⚠️ Winget installation failed, trying MSI..."
-              # Méthode 2: MSI direct (fallback)
+              Write-Host "⚠️ Winget failed, using MSI..."
               $installerPath = "$env:TEMP\tailscale.msi"
               Invoke-WebRequest -Uri "https://pkgs.tailscale.com/stable/tailscale-setup-1.82.0-amd64.msi" -OutFile $installerPath -UseBasicParsing
               Start-Process msiexec.exe -ArgumentList "/i `"$installerPath`" /quiet /norestart" -Wait
@@ -111,14 +110,14 @@ jobs:
           }
           
           # Attendre que Tailscale soit prêt
-          Start-Sleep -Seconds 3
+          Start-Sleep -Seconds 5
 
       # ============================================================
-      # 4. CONNEXION TAILSCALE AVEC OPTIMISATIONS
+      # 4. CONNEXION TAILSCALE - CORRIGÉE
       # ============================================================
-      - name: 🔗 Connect Tailscale - Optimized
+      - name: 🔗 Connect Tailscale
         run: |
-          Write-Host "🔗 Connecting to Tailscale with optimizations..."
+          Write-Host "🔗 Connecting to Tailscale..."
           
           $authKey = "${{ secrets.TAILSCALE_AUTH_KEY }}"
           if (-not $authKey) {
@@ -126,21 +125,28 @@ jobs:
               exit 1
           }
           
-          # Connexion avec options optimisées
+          # Vérifier l'état actuel
+          $state = & "$env:ProgramFiles\Tailscale\tailscale.exe" status 2>$null
+          Write-Host "📊 Current Tailscale state: $state"
+          
+          # Déconnexion si nécessaire (nettoyage)
+          & "$env:ProgramFiles\Tailscale\tailscale.exe" logout 2>$null
+          Start-Sleep -Seconds 2
+          
+          # Connexion avec options (sans --operator qui n'existe pas)
           & "$env:ProgramFiles\Tailscale\tailscale.exe" up `
             --authkey=$authKey `
             --hostname=gh-runner-$env:GITHUB_RUN_ID `
             --accept-routes `
-            --accept-dns=false `
-            --operator=$env:USERNAME
+            --accept-dns=false
           
           # Attente de l'IP avec retry intelligent
           $tsIP = $null
           $retries = 0
-          $maxRetries = 20
+          $maxRetries = 30
           
           while (-not $tsIP -and $retries -lt $maxRetries) {
-              $tsIP = & "$env:ProgramFiles\Tailscale\tailscale.exe" ip -4
+              $tsIP = & "$env:ProgramFiles\Tailscale\tailscale.exe" ip -4 2>$null
               if (-not $tsIP) {
                   Write-Host "⏳ Waiting for Tailscale IP... ($($retries+1)/$maxRetries)"
                   Start-Sleep -Seconds 3
@@ -150,8 +156,14 @@ jobs:
           
           if (-not $tsIP) {
               # Dernier essai: récupérer toutes les IPs
-              $tsIP = & "$env:ProgramFiles\Tailscale\tailscale.exe" ip | Select-Object -First 1
+              $allIPs = & "$env:ProgramFiles\Tailscale\tailscale.exe" ip 2>$null
+              if ($allIPs) {
+                  $tsIP = ($allIPs | Select-Object -First 1).Trim()
+              }
               if (-not $tsIP) {
+                  # Afficher le statut pour diagnostic
+                  $status = & "$env:ProgramFiles\Tailscale\tailscale.exe" status 2>$null
+                  Write-Host "❌ Tailscale status: $status"
                   Write-Error "❌ Failed to get Tailscale IP"
                   exit 1
               }
@@ -161,11 +173,11 @@ jobs:
           Write-Host "✅ Tailscale connected! IP: $tsIP"
 
       # ============================================================
-      # 5. VÉRIFICATION RDP AVEC DIAGNOSTIC COMPLET
+      # 5. VÉRIFICATION RDP AVEC DIAGNOSTIC
       # ============================================================
-      - name: 🔍 Verify RDP - Full Diagnostic
+      - name: 🔍 Verify RDP
         run: |
-          Write-Host "🔍 Running full RDP diagnostic..."
+          Write-Host "🔍 Running RDP diagnostic..."
           Write-Host ""
           
           # 1. Vérification du service RDP
@@ -180,18 +192,10 @@ jobs:
               Write-Host "⚠️ Port 3389 is NOT listening"
           }
           
-          # 3. Vérification du firewall
-          $firewallRule = netsh advfirewall firewall show rule name="RDP-Tailscale" | Out-String
-          if ($firewallRule -match "Enabled") {
-              Write-Host "✅ Firewall rule is enabled"
-          } else {
-              Write-Host "⚠️ Firewall rule not found or disabled"
-          }
-          
-          # 4. Test de connexion
+          # 3. Test de connexion
           Write-Host ""
-          Write-Host "🧪 Testing RDP connectivity to Tailscale IP..."
-          $testResult = Test-NetConnection -ComputerName $env:TAILSCALE_IP -Port 3389
+          Write-Host "🧪 Testing RDP connectivity..."
+          $testResult = Test-NetConnection -ComputerName $env:TAILSCALE_IP -Port 3389 -WarningAction SilentlyContinue
           if ($testResult.TcpTestSucceeded) {
               Write-Host "✅ TCP connectivity successful!"
           } else {
@@ -231,10 +235,10 @@ jobs:
           Write-Host "╚══════════════════════════════════════════════════════════════╝"
 
       # ============================================================
-      # 7. MAINTIEN DE LA CONNEXION - ULTRA STABLE
+      # 7. MAINTIEN DE LA CONNEXION
       # ============================================================
       - name: 🔄 Keep Runner Alive
-        timeout-minutes: 0  # Pas de timeout !
+        timeout-minutes: 0
         run: |
           Write-Host "🔄 Maintaining connection - INFINITE MODE"
           Write-Host "📅 Started: $(Get-Date)"
@@ -247,12 +251,9 @@ jobs:
           while ($true) {
               $counter++
               
-              # Affichage toutes les 10 minutes
               if ($counter -ge 10) {
                   $counter = 0
-                  Write-Host "[$(Get-Date)] 🔄 RDP Active - Uptime: $((New-TimeSpan -Start (Get-Date).AddMinutes(-$counter)).TotalMinutes) minutes"
-                  
-                  # Ping pour maintenir la connexion réseau active
+                  Write-Host "[$(Get-Date)] 🔄 RDP Active"
                   ping -n 1 8.8.8.8 | Out-Null
               }
               
